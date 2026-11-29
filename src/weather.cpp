@@ -24,7 +24,6 @@ int32_t daysFromCivil(int y, unsigned m, unsigned d) {
 // Local-time helpers. `local` is unix time shifted by the UTC offset.
 int64_t toLocal(const Forecast &fc, uint32_t t) { return static_cast<int64_t>(t) + fc.utcOffset; }
 int localHour(int64_t local) { return static_cast<int>((local % 86400) / 3600); }
-int32_t localDay(int64_t local) { return static_cast<int32_t>(local / 86400); }
 
 }  // namespace
 
@@ -135,14 +134,11 @@ bool buildView(const Forecast &fc, uint32_t now, bool fresh, Weather &out) {
   const int nowIdx = static_cast<int>((now - fc.hourStart) / 3600);
   const int64_t localNow = toLocal(fc, now);
   const int curHour = localHour(localNow);
-  // First slot on the fixed 3-hour grid strictly after the current hour.
-  const int firstIdx = nowIdx + (3 - curHour % 3);
-  const int lastIdx = firstIdx + 3 * (HOURS - 1);
+  // First slot on the fixed grid strictly after the current hour.
+  const int firstIdx = nowIdx + (SLOT_STEP_H - curHour % SLOT_STEP_H);
+  const int lastIdx = firstIdx + SLOT_STEP_H * (HOURS - 1);
 
-  const int64_t localDay0 = toLocal(fc, fc.dayStart);
-  const int firstDay = localDay(localNow) - localDay(localDay0);
-
-  if (lastIdx >= FC_HOURS || firstDay < 0 || firstDay + DAYS > FC_DAYS) return false;
+  if (lastIdx >= FC_HOURS || nowIdx + SPAN_H > FC_HOURS) return false;
 
   const int64_t localFetched = toLocal(fc, fc.fetchedAt);
   snprintf(out.updated, sizeof(out.updated), "%02d:%02d", localHour(localFetched),
@@ -166,7 +162,7 @@ bool buildView(const Forecast &fc, uint32_t now, bool fresh, Weather &out) {
   }
 
   for (int i = 0; i < HOURS; i++) {
-    const int k = firstIdx + 3 * i;
+    const int k = firstIdx + SLOT_STEP_H * i;
     const FcHour &h = fc.hours[k];
     out.hours[i].hour = static_cast<uint8_t>(localHour(toLocal(fc, fc.hourStart + 3600u * k)));
     out.hours[i].temp = h.temp;
@@ -175,13 +171,14 @@ bool buildView(const Forecast &fc, uint32_t now, bool fresh, Weather &out) {
     out.hours[i].isDay = h.isDay;
   }
 
-  for (int i = 0; i < DAYS; i++) {
-    const FcDay &d = fc.days[firstDay + i];
-    out.days[i].weekday = static_cast<uint8_t>((localDay(localNow) + i + 4) % 7);  // 1970-01-01 was a Thursday
-    out.days[i].tMax = d.tMax;
-    out.days[i].tMin = d.tMin;
-    out.days[i].code = d.code;
-    out.days[i].precipPct = d.precipPct;
+  // Next 24 h, starting with the current hour.
+  out.tMax = out.tMin = fc.hours[nowIdx].temp;
+  out.precipPct = 0;
+  for (int k = nowIdx; k < nowIdx + SPAN_H; k++) {
+    const FcHour &h = fc.hours[k];
+    out.tMax = max(out.tMax, h.temp);
+    out.tMin = min(out.tMin, h.temp);
+    out.precipPct = max(out.precipPct, h.precipPct);
   }
   return true;
 }

@@ -12,8 +12,7 @@
 
 This is a small weather display for the place you pass every morning. Stick it on the fridge or by the
 front door, and one glance before you head out tells you whether you need a coat, an umbrella or
-sunglasses. It shows today's weather, how the next few hours will go and the next couple of days,
-all in large, easy-to-read type.
+sunglasses. It shows the weather now and over the next 24 hours, all in large, easy-to-read type.
 
 It's made to be forgotten about. There are no cables, no app, no account and nothing to charge
 every week: one battery lasts about a year, and the forecast updates itself in the background. The
@@ -36,12 +35,12 @@ No extra electronics are needed: just the board, a battery and a USB-C cable. Th
 
 ## Features
 
-- **Now:** weather icon, temperature, feels-like, humidity and wind
-- **Next hours:** six slots on a 3-hour grid, with the chance of rain when it is 20 % or more
-- **Next days:** today and the next two days, with high/low and chance of rain
+- **Now:** a big weather icon and the current temperature with feels-like, so one glance on the way out is enough
+- **Next 24 hours:** the high, low and highest chance of rain for the coming day
+- **Through the day:** six slots on a 4-hour grid, with the chance of rain when it is 20 % or more
 - **Day and night icons:** sun, moon, cloud, rain, drizzle, snow, fog and thunder, drawn at any size
-- **Designed for battery power:** hourly redraws without Wi-Fi, downloads every 3 hours, and no refresh
-  when nothing has changed
+- **Designed for battery power:** hourly redraws without Wi-Fi, a handful of scheduled downloads a day,
+  no wake-ups at night, and no refresh when nothing has changed
 - **Works offline:** keeps the screen up to date from its cached forecast for about a day if Wi-Fi drops
 - **Refresh on demand:** press **MENU** or push the **dial** to download a new forecast right away
 
@@ -103,11 +102,11 @@ These are estimates for an 18650 cell (~3000 mAh, ~2500 mAh usable), not measure
 
 | | Per day |
 |---|---|
-| 8 Wi-Fi downloads | ~0.75 mAh |
-| 16 hourly redraws without Wi-Fi | ~0.2 mAh |
+| 5–6 Wi-Fi downloads | ~0.5 mAh |
+| ~12 hourly redraws without Wi-Fi | ~0.15 mAh |
 | Board current while asleep (~100 µA expected) | ~2.4 mAh |
 | Li-ion self-discharge (~2 %/month) | ~2 mAh |
-| **Total** | **~5.5 mAh → about 12–15 months per charge** |
+| **Total** | **~5 mAh → about 13–16 months per charge** |
 
 After these changes, the largest remaining drain is the board's own current while asleep. The regulator's
 feedback divider alone draws about 60 µA. To check your board, put a meter in series with the battery
@@ -155,9 +154,9 @@ only.
 In `include/config.h`:
 
 ```c
-#define LOCATION_NAME   "Ankara"
-#define LATITUDE        39.93f
-#define LONGITUDE       32.86f
+#define LOCATION_NAME   "ODTU, Ankara"
+#define LATITUDE        39.8914f
+#define LONGITUDE       32.7847f
 ```
 
 To look up coordinates, use
@@ -215,7 +214,7 @@ whenever USB-C is connected.
 ### How it works
 
 ```
-      ┌────────────── deep sleep (~1 h, or MENU / dial press) ◄──────────────┐
+      ┌────────────── deep sleep (~1 h, 7 h at night, or MENU / dial) ◄───────┐
       ▼                                                                       │
     wake ──► download due? ──yes──► Wi-Fi on ─► Open-Meteo ─► cache + clock   │
                   │ no                                            │           │
@@ -233,7 +232,10 @@ whenever USB-C is connected.
 - **Clock:** the time comes from the `Date` header of the forecast download and the ESP32's RTC keeps it
   during sleep, so no NTP server is needed. Any drift is corrected at each download.
 - **Refresh skipping:** the frame is hashed, and if it matches what's on the panel, the panel isn't touched.
-- **Retry back-off:** a failed download retries after 5, 10, 20 and 40 minutes, then every hour.
+- **Download schedule:** forecasts are fetched at fixed local hours, so a fresh one is always there at
+  07:00 before leaving the house. If a download hour is missed, the next wake catches up.
+- **Retry back-off:** a failed download retries after 5, 10, 20 and 40 minutes, then every hour, but
+  not during the quiet hours.
 - **Fast reconnect:** the access point's channel and BSSID are remembered, which skips the Wi-Fi scan.
 - **Panel driver:** [GxEPD2](https://github.com/ZinggJM/GxEPD2) with the GDEY0213B74 (SSD1680) panel
   class. The screen is drawn into an Adafruit GFX canvas, then sent to the panel as one full refresh.
@@ -244,11 +246,13 @@ All options are in `include/config.h`:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `LOCATION_NAME`, `LATITUDE`, `LONGITUDE` | Ankara | Location shown and forecast |
-| `FETCH_HOURS` | 3 | Hours between forecast downloads |
+| `LOCATION_NAME`, `LATITUDE`, `LONGITUDE` | ODTU, Ankara | Forecast location (the name is not shown on screen) |
+| `QUIET_START_H`, `QUIET_END_H` | 0, 7 | No wake-ups between these hours |
+| `FETCH_HOURS_WEEKDAY` | 7, 12, 16, 19, 22 | Download hours Monday to Friday |
+| `FETCH_HOURS_WEEKEND` | 7, 10, 13, 16, 19, 22 | Download hours on Saturday and Sunday |
 | `WAKE_OFFSET_S` | 90 | Seconds after the hour to wake (allows for clock drift) |
 | `RETRY_MINUTES`, `RETRY_MAX_MINUTES` | 5, 60 | Retry back-off after a failed download |
-| `OFFLINE_AFTER_HOURS` | 6 | Show *Offline* once the data is this old |
+| `OFFLINE_AFTER_HOURS` | 6 | Show the update time inverted (white on black) once the data is this old |
 | `WIFI_TIMEOUT_MS`, `HTTP_TIMEOUT_MS` | 15000, 10000 | Network timeouts |
 | `ROTATE_180` | 0 | Flip the image |
 

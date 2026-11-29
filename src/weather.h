@@ -4,8 +4,9 @@
 
 // ---- what the screen shows ----------------------------------------------------
 
-constexpr int HOURS = 6;  // hourly slots shown, every 3 h on a fixed grid (00, 03, 06 ...)
-constexpr int DAYS = 3;   // daily columns shown (today + 2)
+constexpr int HOURS = 6;        // slots in the bottom strip ...
+constexpr int SLOT_STEP_H = 4;  // ... every 4 h on a fixed grid (00, 04, 08 ...), so 24 h in all
+constexpr int SPAN_H = 24;      // high / low / rain summary covers the next 24 h
 
 struct HourSlot {
   uint8_t hour;       // local hour 0..23
@@ -13,13 +14,6 @@ struct HourSlot {
   uint8_t code;       // WMO weather code
   uint8_t precipPct;  // precipitation probability
   bool isDay;
-};
-
-struct DaySlot {
-  uint8_t weekday;  // 0 = Sunday
-  int8_t tMax, tMin;
-  uint8_t code;
-  uint8_t precipPct;
 };
 
 struct Weather {
@@ -30,8 +24,9 @@ struct Weather {
   float wind;       // km/h
   uint8_t code;
   bool isDay;
+  int8_t tMax, tMin;  // next 24 h
+  uint8_t precipPct;  // highest chance of rain in the next 24 h
   HourSlot hours[HOURS];
-  DaySlot days[DAYS];
 };
 
 // ---- what gets downloaded and cached in RTC memory ---------------------------

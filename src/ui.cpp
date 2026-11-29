@@ -3,6 +3,8 @@
 #include <Fonts/FreeSans9pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Fonts/FreeSansBold12pt7b.h>
+#include <Fonts/FreeSans12pt7b.h>
+#include <Fonts/FreeSansBold24pt7b.h>
 
 #include "config.h"
 
@@ -10,8 +12,6 @@ namespace {
 
 constexpr uint16_t BLACK = 1;
 constexpr uint16_t WHITE = 0;
-
-const char *const kWeekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 // ---- text helpers -------------------------------------------------------------
 
@@ -22,18 +22,21 @@ int16_t textWidth(GFXcanvas1 &c, const char *s) {
   return static_cast<int16_t>(w) + x1;
 }
 
-// Temperature with a drawn degree ring (the GFX fonts have no ° glyph).
-// Returns the x position after the ring.
+// Temperature with a drawn degree ring (the GFX fonts have no ° glyph). The ring
+// sits at the top of the digits. Returns the x position after the ring.
 int16_t printTemp(GFXcanvas1 &c, int16_t x, int16_t y, int value, const GFXfont *font, int ringR) {
   char buf[8];
   snprintf(buf, sizeof(buf), "%d", value);
   c.setFont(font);
+  int16_t x1, y1;
+  uint16_t gw, gh;
+  c.getTextBounds("0", 0, 0, &x1, &y1, &gw, &gh);  // y1 = top of a digit relative to the baseline
   c.setCursor(x, y);
   c.print(buf);
   const int16_t cx = c.getCursorX() + ringR + 1;
-  const int16_t top = font ? y - (font == &FreeSansBold12pt7b ? 16 : 12) : y;
-  c.drawCircle(cx, top + ringR, ringR, BLACK);
-  if (ringR >= 3) c.drawCircle(cx, top + ringR, ringR - 1, BLACK);
+  const int16_t cy = y + y1 + ringR;
+  const int stroke = ringR >= 5 ? 3 : ringR >= 3 ? 2 : 1;
+  for (int i = 0; i < stroke; i++) c.drawCircle(cx, cy, ringR - i, BLACK);
   return cx + ringR + 2;
 }
 
@@ -98,7 +101,7 @@ void rainLines(GFXcanvas1 &c, float cx, float top, float s, int n, bool drizzle)
 }
 
 void snowFlakes(GFXcanvas1 &c, float cx, float top, float s) {
-  const float step = s * 0.24f, a = s >= 24 ? 3 : 2;
+  const float step = s * 0.24f, a = s >= 40 ? s * 0.07f : s >= 24 ? 3 : 2;
   for (int i = 0; i < 3; i++) {
     const float x = cx - step + step * i, y = top + (i == 1 ? a * 1.5f : a);
     c.drawLine(x - a, y, x + a, y, BLACK);
@@ -155,86 +158,124 @@ void weatherIcon(GFXcanvas1 &c, int cx, int cy, int s, uint8_t code, bool isDay)
 
 // ---- layout ---------------------------------------------------------------------
 //
-//  0 +--------------------------------------------------------------+
-//    | Ankara                                         Updated 14:30 |
-// 12 +--------------+-----------------------------------------------+
-//    | icon  23°    |  15    18    21    00    03    06             |
-//    | Feels 21°    |  ico   ico   ico   ico   ico   ico            |
-//    | 45%  12km/h  |  23°   21°   17°   15°   14°   13°            |
-// 64 +--------------+------------------+----------------------------+
-//    | Today   ico  | Wed         ico  | Thu              ico       |
-//    | 28°/15°      | 27°/14°          | 25°/13°                    |
-//    | 40% rain     | 10% rain         | 0% rain                    |
-//122 +--------------+------------------+----------------------------+
+// Made for a quick look on the way out: now and the next 24 hours.
+//
+//   0 +---------------------------------+----------------------+
+//     |                                 | Next 24h             |
+//     |  icon        24°                | 28° / 15°            |
+//     |                            14:30| [umbrella] 85%       |  (time inverted when offline)
+//     | Feels 22°                       |                      |
+//  72 +--------+--------+--------+--------+--------+-----------+
+//     | 16  60%| 20  80%| 00     | 04     | 08     | 12        |
+//     |  ico   |  ico   |  ico   |  ico   |  ico   |  ico      |
+//     |  22°   |  18°   |  16°   |  13°   |  11°   |  16°      |
+// 122 +--------+--------+--------+--------+--------+-----------+
 
-void drawHeader(GFXcanvas1 &c, const Weather &w, bool offline) {
-  smallText(c, 3, 2, LOCATION_NAME);
-  char right[32];
-  snprintf(right, sizeof(right), offline ? "Offline, last %s" : "Updated %s", w.updated);
-  smallText(c, c.width() - 3 - static_cast<int16_t>(strlen(right)) * 6, 2, right);
-  c.drawFastHLine(0, 12, c.width(), BLACK);
+constexpr int SPLIT_X = 136;  // now | next 24 h
+constexpr int STRIP_Y = 72;   // top block | hourly strip
+
+int slotX(int i) { return i * 250 / HOURS; }
+
+int16_t tempWidth(GFXcanvas1 &c, int value, const GFXfont *font, int ringR) {
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%d", value);
+  c.setFont(font);
+  return textWidth(c, buf) + 2 * ringR + 3;
 }
 
-void drawNow(GFXcanvas1 &c, const Weather &w) {
-  weatherIcon(c, 17, 29, 30, w.code, w.isDay);
-  printTemp(c, 36, 37, lroundf(w.temp), &FreeSansBold12pt7b, 3);
-
-  char buf[24];
-  snprintf(buf, sizeof(buf), "Feels %ld", lroundf(w.feels));
-  smallText(c, 3, 45, buf);
-  c.drawCircle(3 + strlen(buf) * 6 + 2, 46, 1, BLACK);
-
-  snprintf(buf, sizeof(buf), "%u%% %ldkm/h", w.humidity, lroundf(w.wind));
-  smallText(c, 3, 54, buf);
-
-  c.drawFastVLine(80, 13, 51, BLACK);
+// Umbrella, centred on cx, top at y, roughly s x s.
+void umbrella(GFXcanvas1 &c, int cx, int y, int s) {
+  const int r = s / 2;
+  const int cy = y + r;
+  c.fillCircle(cx, cy, r, BLACK);
+  c.fillRect(cx - r, cy + 1, 2 * r + 1, r, WHITE);  // keep the top half
+  const int sr = r / 3;                              // scalloped edge
+  for (int i = -1; i <= 1; i++) c.fillCircle(cx + i * 2 * sr, cy + 1, sr - 1, WHITE);
+  const int hBot = y + s;
+  c.drawFastVLine(cx, cy - 1, hBot - cy, BLACK);
+  c.drawFastVLine(cx + 1, cy - 1, hBot - cy, BLACK);
+  c.drawLine(cx, hBot, cx - 3, hBot, BLACK);
+  c.drawLine(cx - 4, hBot - 1, cx - 4, hBot - 3, BLACK);
 }
 
-void drawHours(GFXcanvas1 &c, const Weather &w) {
-  constexpr int x0 = 82, slotW = 28;
+// Small rain drop for the hourly strip, top at y.
+void drop(GFXcanvas1 &c, int cx, int y) {
+  c.fillTriangle(cx, y, cx - 2, y + 4, cx + 2, y + 4, BLACK);
+  c.fillCircle(cx, y + 5, 2, BLACK);
+}
+
+void drawNow(GFXcanvas1 &c, const Weather &w, bool offline) {
+  const int t = lroundf(w.temp);
+  const int tw = tempWidth(c, t, &FreeSansBold24pt7b, 5);
+  const int tx = SPLIT_X - 6 - tw;  // temperature right-aligned
+  const int iconS = constrain(tx - 8, 30, 48);
+  weatherIcon(c, 4 + iconS / 2, 26, iconS, w.code, w.isDay);
+  printTemp(c, tx, 44, t, &FreeSansBold24pt7b, 5);
+
+  c.setFont(&FreeSans9pt7b);
+  c.setCursor(5, 65);
+  c.print("Feels");
+  printTemp(c, c.getCursorX() + 5, 65, lroundf(w.feels), &FreeSansBold9pt7b, 2);
+
+  // Time of the last download; shown inverted when the data is stale (offline).
+  const int ux = SPLIT_X - 5 - static_cast<int16_t>(strlen(w.updated)) * 6;
+  if (offline) {
+    c.fillRect(ux - 2, 56, strlen(w.updated) * 6 + 3, 11, BLACK);
+    c.setTextColor(WHITE);
+  }
+  smallText(c, ux, 58, w.updated);
+  c.setTextColor(BLACK);
+
+  c.drawFastVLine(SPLIT_X, 0, STRIP_Y, BLACK);
+}
+
+void drawNext24(GFXcanvas1 &c, const Weather &w) {
+  const int x = SPLIT_X + 6;
+
+  c.setFont(&FreeSansBold9pt7b);
+  c.setCursor(x, 14);
+  c.print("Next 24h");
+
+  // High / low
+  int16_t cx = printTemp(c, x, 41, w.tMax, &FreeSansBold12pt7b, 3);
+  c.setFont(&FreeSans12pt7b);
+  c.setCursor(cx + 1, 41);
+  c.print("/");
+  printTemp(c, c.getCursorX() + 3, 41, w.tMin, &FreeSans12pt7b, 3);
+
+  // Highest chance of rain
+  umbrella(c, x + 8, 48, 16);
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%u%%", w.precipPct);
+  c.setFont(&FreeSansBold12pt7b);
+  c.setCursor(x + 24, 64);
+  c.print(buf);
+}
+
+void drawStrip(GFXcanvas1 &c, const Weather &w) {
+  c.drawFastHLine(0, STRIP_Y, c.width(), BLACK);
+  c.drawFastHLine(0, STRIP_Y + 1, c.width(), BLACK);
+
   for (int i = 0; i < HOURS; i++) {
     const HourSlot &h = w.hours[i];
-    const int cx = x0 + slotW * i + slotW / 2;
+    const int x = slotX(i), sw = slotX(i + 1) - x;
+    const int mid = x + sw / 2;
+    if (i > 0) c.drawFastVLine(x, STRIP_Y + 2, c.height() - STRIP_Y - 2, BLACK);
+
     char buf[8];
     snprintf(buf, sizeof(buf), "%02u", h.hour);
-    smallTextCentered(c, cx, 15, buf);
-    weatherIcon(c, cx, 33, 18, h.code, h.isDay);
-
-    snprintf(buf, sizeof(buf), "%d", h.temp);
-    const int tw = strlen(buf) * 6 + 4;
-    smallText(c, cx - tw / 2, 45, buf);
-    c.drawCircle(cx - tw / 2 + strlen(buf) * 6 + 2, 46, 1, BLACK);
-
     if (h.precipPct >= 20) {
+      smallText(c, x + 3, STRIP_Y + 5, buf);
       snprintf(buf, sizeof(buf), "%u%%", h.precipPct);
-      smallTextCentered(c, cx, 54, buf);
+      smallText(c, x + sw - 2 - static_cast<int>(strlen(buf)) * 6, STRIP_Y + 5, buf);
+    } else {
+      smallTextCentered(c, mid, STRIP_Y + 5, buf);
     }
-  }
-}
 
-void drawDays(GFXcanvas1 &c, const Weather &w) {
-  c.drawFastHLine(0, 64, c.width(), BLACK);
-  constexpr int colW = 83;
-  for (int i = 0; i < DAYS; i++) {
-    const DaySlot &d = w.days[i];
-    const int x = colW * i;
-    if (i > 0) c.drawFastVLine(x, 65, 57, BLACK);
+    weatherIcon(c, mid, 96, 22, h.code, h.isDay);
 
-    c.setFont(&FreeSansBold9pt7b);
-    c.setCursor(x + 5, 81);
-    c.print(kWeekdays[d.weekday]);
-
-    weatherIcon(c, x + colW - 17, 77, 24, d.code, true);
-
-    int16_t cx = printTemp(c, x + 5, 104, d.tMax, &FreeSansBold9pt7b, 2);
-    c.setFont(&FreeSans9pt7b);
-    c.setCursor(cx, 104);
-    c.print("/");
-    printTemp(c, c.getCursorX(), 104, d.tMin, &FreeSans9pt7b, 2);
-
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%u%% rain", d.precipPct);
-    smallText(c, x + 5, 111, buf);
+    const int tw = tempWidth(c, h.temp, &FreeSansBold9pt7b, 2);
+    printTemp(c, mid - tw / 2 + 1, 119, h.temp, &FreeSansBold9pt7b, 2);
   }
 }
 
@@ -244,10 +285,9 @@ void drawForecast(GFXcanvas1 &c, const Weather &w, bool offline) {
   c.fillScreen(WHITE);
   c.setTextColor(BLACK);
   c.setTextWrap(false);
-  drawHeader(c, w, offline);
-  drawNow(c, w);
-  drawHours(c, w);
-  drawDays(c, w);
+  drawNow(c, w, offline);
+  drawNext24(c, w);
+  drawStrip(c, w);
 }
 
 void drawMessage(GFXcanvas1 &c, const char *title, const char *detail) {

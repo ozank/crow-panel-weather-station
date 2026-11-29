@@ -1,14 +1,21 @@
 #pragma once
+#include <stdint.h>
 
 // ---- Location (Open-Meteo, no API key needed) ------------------------------
-#define LOCATION_NAME   "Ankara"
-#define LATITUDE        39.93f
-#define LONGITUDE       32.86f
+#define LOCATION_NAME   "ODTU, Ankara"
+#define LATITUDE        39.8914f
+#define LONGITUDE       32.7847f
+
+// ---- Schedule (local time) ------------------------------------------------------
+// The screen is redrawn every hour from cached data (no Wi-Fi), except in the
+// quiet hours, when the board sleeps right through. A new forecast is downloaded
+// at the hours below, and whenever MENU / the dial is pressed.
+#define QUIET_START_H   0    // no wake-ups from 00:00 ...
+#define QUIET_END_H     7    // ... until 07:00
+constexpr uint8_t FETCH_HOURS_WEEKDAY[] = {7, 12, 16, 19, 22};      // Mon-Fri
+constexpr uint8_t FETCH_HOURS_WEEKEND[] = {7, 10, 13, 16, 19, 22};  // Sat, Sun
 
 // ---- Timing -----------------------------------------------------------------
-// The screen is redrawn every hour from cached data (no Wi-Fi). A new forecast
-// is downloaded every FETCH_HOURS, or when MENU / the dial is pressed.
-#define FETCH_HOURS          3
 #define WAKE_OFFSET_S       90   // wake this long after the hour (RTC clock drifts a little)
 #define RETRY_MINUTES        5   // first retry after a failed download,
 #define RETRY_MAX_MINUTES   60   //   doubling up to this

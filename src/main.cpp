@@ -1,9 +1,10 @@
 // CrowPanel ESP32-S3 2.13" e-paper weather station.
 //
-// Wakes shortly after every hour and redraws the screen from a forecast cached
-// in RTC memory, with Wi-Fi off. Every FETCH_HOURS (or when MENU / the dial is
-// pressed) it connects to Wi-Fi and downloads a fresh forecast first. The panel
-// is only refreshed when the picture actually changed.
+// Wakes shortly after every hour (except in the quiet hours at night) and
+// redraws the screen from a forecast cached in RTC memory, with Wi-Fi off. At
+// the download hours in config.h (or when MENU / the dial is pressed) it
+// connects to Wi-Fi and downloads a fresh forecast first. The panel is only
+// refreshed when the picture actually changed.
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -14,6 +15,7 @@
 #include "clock.h"
 #include "config.h"
 #include "epd.h"
+#include "schedule.h"
 #include "ui.h"
 #include "weather.h"
 
@@ -82,13 +84,12 @@ uint32_t hashCanvas(GFXcanvas1 &c) {
   return h ? h : 1;  // 0 means "unknown"
 }
 
-// Next wake: WAKE_OFFSET_S after the coming local hour, at least 5 min away.
-uint32_t nextHourlyWake(uint32_t now) {
-  const int32_t off = g_fc.valid ? g_fc.utcOffset : 0;
-  const int64_t local = static_cast<int64_t>(now) + off;
-  int64_t target = local - local % 3600 + 3600 + WAKE_OFFSET_S;
-  if (target - local < 300) target += 3600;
-  return static_cast<uint32_t>(target - off);
+// Woke a few minutes early (clock drift)? Treat it as the coming hour, since the
+// next wake is scheduled for the hour after that.
+uint32_t effectiveNow(uint32_t now) {
+  if (!g_fc.valid) return now;
+  const int64_t secOfHour = (static_cast<int64_t>(now) + g_fc.utcOffset) % 3600;
+  return secOfHour >= 3300 ? now + static_cast<uint32_t>(3600 - secOfHour) : now;
 }
 
 void goToSleep(uint32_t seconds) {
@@ -143,8 +144,9 @@ void setup() {
 
   // ---- download if due ----
   uint32_t now = clockNow();
+  // Due when a scheduled download hour has started since the last download.
   const bool due = !g_fc.valid || !g_clockSet ||
-                   now - g_fc.fetchedAt >= FETCH_HOURS * 3600u - 600u;  // 10 min slack
+                   g_fc.fetchedAt < lastScheduledFetch(effectiveNow(now), g_fc.utcOffset);
   const bool retryDue = g_retryAt != 0 && now >= g_retryAt;
   const bool wantFetch = coldBoot || button || due || retryDue;
   Serial.printf("[main] wake cause %d, fetch %s\n", cause, wantFetch ? "yes" : "no");
@@ -172,11 +174,7 @@ void setup() {
 
   // ---- draw ----
   now = clockNow();
-  // Woke a few minutes early (clock drift)? Draw the coming hour, since the
-  // next wake is scheduled for the hour after that.
-  uint32_t viewNow = now;
-  const int64_t secOfHour = (static_cast<int64_t>(now) + g_fc.utcOffset) % 3600;
-  if (g_fc.valid && secOfHour >= 3300) viewNow += static_cast<uint32_t>(3600 - secOfHour);
+  const uint32_t viewNow = effectiveNow(now);
 
   Weather view;
   if (g_clockSet && buildView(g_fc, viewNow, fresh, view)) {
@@ -202,7 +200,12 @@ void setup() {
     sleepS = g_retryMin * 60u;  // no clock yet: just back off
   } else {
     now = clockNow();
-    uint32_t target = nextHourlyWake(now);
+    uint32_t target = nextWake(now, g_fc.valid ? g_fc.utcOffset : 0, WAKE_OFFSET_S);
+    // No retries in the quiet hours: the morning download takes over.
+    if (g_retryAt != 0 && isQuietTime(g_retryAt, g_fc.utcOffset)) {
+      g_retryAt = 0;
+      g_retryMin = 0;
+    }
     if (g_retryAt != 0 && g_retryAt < target) target = g_retryAt;
     sleepS = target > now + 60 ? target - now : 60;
   }
