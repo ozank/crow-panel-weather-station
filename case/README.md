@@ -1,5 +1,8 @@
 # Fridge-mount plywood case
 
+> This is the original **v1** laser-cut case. The current case is **[v3](v3/README.md)**: smaller, milled
+> from solid wood, with the battery behind the screen. See also [v2](v2/README.md).
+
 A laser-cut case made from a stack of 3 mm plywood layers. It sticks to a fridge or any other steel
 surface with hidden neodymium magnets. From the front there's only wood and the screen: no buttons, no
 ports.

@@ -6,6 +6,10 @@ opens between B1 and B2.
 
 **Size: 90.5 × 45 × 30.7 mm** (v2: 33.2 mm deep), 3 parts instead of 4.
 
+![v3 on a fridge](out/render_v3_fridge.png)
+
+![Side sections](out/sections_v3.png)
+
 | Part | Blank | What's in it |
 |---|---|---|
 | A, front | 10.2 mm | **Same as v2**: window and board pocket |
