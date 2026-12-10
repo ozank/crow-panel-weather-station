@@ -4,9 +4,16 @@
 [![PlatformIO](https://img.shields.io/badge/built%20with-PlatformIO-orange.svg)](https://platformio.org)
 ![Platform](https://img.shields.io/badge/MCU-ESP32--S3-green.svg)
 
-![The weather station in its v3 wooden case on a fridge door](case/v3/out/render_v3_fridge.png)
-
-*Render of the weather station in the v3 wooden case, showing the current screen layout.*
+<table>
+  <tr>
+    <td width="50%"><img src="case/v3/out/render_v3_fridge.png" alt="Render of the weather station in its v3 wooden case on a fridge door"></td>
+    <td width="50%"><img src="docs/photo_fridge.jpg" alt="Photo of the finished weather station on a fridge door"></td>
+  </tr>
+  <tr>
+    <td align="center"><em>Render of the v3 wooden case</em></td>
+    <td align="center"><em>The finished build on the fridge</em></td>
+  </tr>
+</table>
 
 ## The idea
 
